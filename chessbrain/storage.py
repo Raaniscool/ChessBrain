@@ -25,10 +25,10 @@ def history_path() -> Path:
 
 
 def load_counts() -> tuple[int, int]:
-    total = self_play = 0
+    total = self_play = stockfish = 0
     path = history_path()
     if not path.exists():
-        return total, self_play
+        return total, self_play, stockfish
     try:
         with path.open("r", encoding="utf-8") as handle:
             for line in handle:
@@ -38,6 +38,7 @@ def load_counts() -> tuple[int, int]:
                     continue
                 total += 1
                 self_play += int(item.get("mode") == "self-play")
+                stockfish += int(item.get("mode") == "stockfish-training")
     except OSError:
         pass
     return total, self_play
