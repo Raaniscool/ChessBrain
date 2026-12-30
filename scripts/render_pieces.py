@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -40,7 +39,7 @@ def main() -> None:
         raise FileNotFoundError(f"Missing ChessAI source artwork: {SOURCE}")
     for code in PIECE_CODES:
         path = render_piece(SOURCE, OUTPUT, code)
-        if not path.read_bytes().startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        if not path.read_bytes().startswith(bytes((137, 80, 78, 71, 13, 10, 26, 10))):
             raise RuntimeError(f"Generated asset is not a valid PNG: {path}")
         print(f"Rendered {code}: {path.relative_to(ROOT)}")
 
