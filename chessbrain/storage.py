@@ -24,7 +24,7 @@ def history_path() -> Path:
     return data_directory() / "games.jsonl"
 
 
-def load_counts() -> tuple[int, int]:
+def load_counts() -> tuple[int, int, int]:
     total = self_play = stockfish = 0
     path = history_path()
     if not path.exists():
@@ -41,7 +41,7 @@ def load_counts() -> tuple[int, int]:
                 stockfish += int(item.get("mode") == "stockfish-training")
     except OSError:
         pass
-    return total, self_play
+    return total, self_play, stockfish
 
 
 def record_game(*, mode: str, result: str, plies: int, ai_color: str, learned_moves: int) -> None:
