@@ -43,3 +43,14 @@ def test_load_counts_tracks_training_modes_and_stockfish_results(tmp_path, monke
     )
     assert load_counts() == (5, 1, 3, 1, 1, 1, 2)
     assert storage.load_recent_stockfish_scores(2) == [1.0, 0.5]
+
+
+def test_stockfish_difficulty_stage_persists(tmp_path, monkeypatch):
+    from chessbrain import storage
+
+    monkeypatch.setattr(storage, "data_directory", lambda: tmp_path)
+    assert storage.load_training_stage() == 0
+    storage.save_training_stage(4)
+    assert storage.load_training_stage() == 4
+    storage.save_training_stage(99)
+    assert storage.load_training_stage() == 10
