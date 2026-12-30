@@ -10,10 +10,11 @@ def test_piece_assets_include_all_standard_png_pieces():
         "bk", "bq", "br", "bb", "bn", "bp",
     }
     for encoded in PIECE_PNGS.values():
-        assert base64.b64decode(encoded)[:4] == bytes((137, 80, 78, 71))
+        decoded = base64.b64decode(encoded, validate=True)
+        assert decoded.startswith(bytes((137, 80, 78, 71, 13, 10, 26, 10)))
 
 
-def test_load_counts_tracks_self_play_and_stockfish(tmp_path, monkeypatch):
+def test_load_counts_tracks_training_modes_and_stockfish_results(tmp_path, monkeypatch):
     from chessbrain import storage
 
     monkeypatch.setattr(storage, "data_directory", lambda: tmp_path)
@@ -23,10 +24,19 @@ def test_load_counts_tracks_self_play_and_stockfish(tmp_path, monkeypatch):
     )
     record_game(
         mode="stockfish-training", result="0-1", plies=65,
-        ai_color="white", learned_moves=32,
+        ai_color="white", learned_moves=32, opponent_stage=0,
+    )
+    record_game(
+        mode="stockfish-training", result="1-0", plies=74,
+        ai_color="white", learned_moves=37, opponent_stage=2,
+    )
+    record_game(
+        mode="stockfish-training", result="1/2-1/2", plies=50,
+        ai_color="black", learned_moves=25, opponent_stage=2,
     )
     record_game(
         mode="human-game", result="1-0", plies=50,
         ai_color="black", learned_moves=25,
     )
-    assert load_counts() == (3, 1, 1)
+    assert load_counts() == (5, 1, 3, 1, 1, 1, 2)
+    assert storage.load_recent_stockfish_scores(2) == [1.0, 0.5]
