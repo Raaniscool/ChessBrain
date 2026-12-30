@@ -111,3 +111,29 @@ def record_game(
         item["opponent_stage"] = int(opponent_stage)
     with history_path().open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(item, separators=(",", ":")) + "\n")
+
+
+def training_state_path() -> Path:
+    return data_directory() / "training_state.json"
+
+
+def load_training_stage() -> int:
+    path = training_state_path()
+    if not path.exists():
+        return 0
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return max(0, min(10, int(data.get("stockfish_stage", 0))))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return 0
+
+
+def save_training_stage(stage: int) -> None:
+    safe_stage = max(0, min(10, int(stage)))
+    path = training_state_path()
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(
+        json.dumps({"stockfish_stage": safe_stage}, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    os.replace(temporary, path)
