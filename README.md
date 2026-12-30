@@ -21,6 +21,8 @@ A randomly initialized network will play very badly at first. Outcome-only reinf
 
 The policy chooses the destination square and defaults to queen promotion. It does not yet learn underpromotion choices, use search itself, or understand chess rules internally. The chess rules are supplied by the legal-move library; the neural network learns move preferences from outcomes.
 
+The Windows build renders the ChessAI SVG sprite sheet into twelve transparent PNG piece images before packaging them into the executable. The original SVG and its attribution are kept in `assets/pieces/`.
+
 ## Training against Stockfish
 
 1. Install a Windows Stockfish build from [stockfishchess.org/download](https://stockfishchess.org/download/).
@@ -35,7 +37,14 @@ The current learner still uses the same game-result learning method: all ChessBr
 
 ## Run from source
 
-Python 3.10 or newer is recommended.
+Python 3.10 or newer is recommended. If you want the ChessAI pieces when running from source, render them first on a system with Cairo installed:
+
+```bash
+python -m pip install cairosvg
+python scripts/render_pieces.py
+```
+
+CairoSVG's Windows setup also needs a Cairo runtime. Without rendered images, the app falls back to Unicode piece symbols.
 
 ```powershell
 py -m venv .venv
