@@ -212,12 +212,30 @@ class ChessBrainApp:
         ).pack(anchor="w", padx=13, pady=(0, 13))
 
     def _browse_stockfish(self) -> None:
-        selected = filedialog.askopenfilename(
-            title="Select Stockfish executable",
-            filetypes=(("Stockfish executable", "stockfish.exe"), ("Executable files", "*.exe"), ("All files", "*.*")),
-        )
+        current_value = self.stockfish_path_var.get().strip()
+        current_path = Path(current_value).expanduser() if current_value else None
+        dialog_options: dict[str, Any] = {
+            "parent": self.root,
+            "title": "Select Stockfish executable",
+            # Keep *.exe as the first/default filter. A literal "stockfish.exe"
+            # filter hides versioned names such as stockfish-windows-x86-64-avx2.exe.
+            "filetypes": (
+                ("Windows executable files (*.exe)", "*.exe"),
+                ("All files", "*.*"),
+            ),
+        }
+        if current_path is not None:
+            if current_path.is_file():
+                dialog_options["initialdir"] = str(current_path.parent)
+                dialog_options["initialfile"] = current_path.name
+            elif current_path.is_dir():
+                dialog_options["initialdir"] = str(current_path)
+            elif current_path.parent.is_dir():
+                dialog_options["initialdir"] = str(current_path.parent)
+
+        selected = filedialog.askopenfilename(**dialog_options)
         if selected:
-            self.stockfish_path_var.set(selected)
+            self.stockfish_path_var.set(str(Path(selected).expanduser()))
 
     def _build_board_panel(self, parent: tk.Frame) -> None:
         center = tk.Frame(parent, bg=BG)
@@ -470,11 +488,24 @@ class ChessBrainApp:
         stockfish_path = ""
         if opponent.startswith("Stockfish"):
             candidate = Path(self.stockfish_path_var.get().strip()).expanduser()
+            if candidate.is_dir():
+                messagebox.showerror(
+                    "Select the executable file",
+                    "You selected a folder. Open that folder and choose the Stockfish .exe file "
+                    "(for example, stockfish-windows-x86-64-avx2.exe).",
+                )
+                return
             if not candidate.is_file():
                 messagebox.showerror(
                     "Stockfish not found",
-                    "Select the Stockfish executable (usually stockfish.exe). "
+                    "Select the Stockfish executable file (usually a file ending in .exe). "
                     "ChessBrain does not bundle the engine.",
+                )
+                return
+            if sys.platform == "win32" and candidate.suffix.lower() != ".exe":
+                messagebox.showerror(
+                    "Not a Windows executable",
+                    "On Windows, select the Stockfish file ending in .exe, not its containing folder or ZIP archive.",
                 )
                 return
             stockfish_path = str(candidate)
