@@ -1,6 +1,6 @@
 # ChessBrain
 
-ChessBrain is a small Windows desktop chess-learning experiment. Its neural network begins with random weights: there are no opening books, pretrained weights, chess-engine evaluations, or imported game datasets.
+ChessBrain is a small Windows desktop chess-learning experiment. Its neural network begins with random weights: there are no opening books, pretrained weights, or imported game datasets. Stockfish can optionally act as an external training opponent, but its evaluation scores are not used as direct network targets.
 
 ## What it does
 
@@ -27,11 +27,11 @@ The policy chooses the destination square and defaults to queen promotion. It do
 2. In ChessBrain, choose **Stockfish (weak preset)** and browse to the **stockfish.exe** file.
 3. Set a game count, or tick **Continuous mode** to keep training until you press **Stop after current game**.
 
-The weak preset uses Stockfish's lowest supported skill/Elo settings where available, short searches, and randomized selection among several candidate moves. It is intended to make a weak practice opponent, with a rough 1000-Elo target, but it is **not calibrated to exactly 1000 Elo**. The Stockfish executable is a separate download and is not bundled into ChessBrain.
+The weak preset uses Stockfish's lowest supported skill/Elo settings where available, short searches, and randomized selection among several candidate moves. It is intended to approximate a weak, roughly 1000-level practice opponent, but it is **not calibrated to exactly 1000 Elo**. Stockfish builds may enforce a minimum UCI Elo above 1000. The Stockfish executable is a separate download and is not bundled into ChessBrain.\n\nAfter 20 Stockfish games, ChessBrain checks its most recent 20 results. If it scores at least 70%, the app raises the supported Stockfish strength settings by one stage (up to 10). This is a practical difficulty ladder, not a measured Elo rating. Results and the current stage are saved in the game history.
 
 Choose **Self-play** to train against itself instead. Continuous mode works with either opponent. Checkpoints are saved every five games and again when training stops. The training history records the opponent mode, result, side played by ChessBrain, and number of learned moves.
 
-The current learner still uses the same game-result learning method: all ChessBrain decisions from a win or loss receive the same outcome signal. More training games do not guarantee improvement, so playing strength should be checked with separate evaluation matches.
+The current learner still uses the same game-result learning method: all ChessBrain decisions from a win or loss receive the same outcome signal. More training games do not guarantee improvement, so playing strength should be checked with separate evaluation matches. Continuous mode is intended to be stopped manually; it does not make the application train after it has been closed.
 
 ## Run from source
 
