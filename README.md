@@ -6,8 +6,11 @@ ChessBrain is a small Windows desktop chess-learning experiment. Its neural netw
 
 - Lets you play legal chess against the network.
 - Runs self-play games with the same network controlling both colors.
+- Trains against an optional weakened Stockfish opponent, alternating ChessBrain's color each game.
+- Supports continuous training that keeps starting games until you stop it.
 - Learns from completed outcomes with a policy-gradient move head and a value head.
 - Saves model weights, optimizer state, and game summaries locally.
+- Uses the Standard SVG chess pieces adapted from the ChessAI project.
 - Builds as a single Windows executable through GitHub Actions.
 
 The first version uses a compact NumPy network so it can run on a CPU and keep the packaged app smaller than a PyTorch build. `python-chess` handles legal moves, check, castling, en passant, promotions, and game endings. The network only scores from/to actions that are legal in the current position.
@@ -16,7 +19,19 @@ The first version uses a compact NumPy network so it can run on a CPU and keep t
 
 A randomly initialized network will play very badly at first. Outcome-only reinforcement learning is a difficult problem, and meaningful chess strength will require many games and careful evaluation. Self-play counts are experience counts, not an Elo rating. The app does not claim to become strong after a small training run.
 
-The policy chooses the destination square and defaults to queen promotion. It does not yet learn underpromotion choices, use search, or understand chess rules internally. The chess rules are supplied by the legal-move library; the neural network learns move preferences from outcomes.
+The policy chooses the destination square and defaults to queen promotion. It does not yet learn underpromotion choices, use search itself, or understand chess rules internally. The chess rules are supplied by the legal-move library; the neural network learns move preferences from outcomes.
+
+## Training against Stockfish
+
+1. Install a Windows Stockfish build from [stockfishchess.org/download](https://stockfishchess.org/download/).
+2. In ChessBrain, choose **Stockfish (weak preset)** and browse to the **stockfish.exe** file.
+3. Set a game count, or tick **Continuous mode** to keep training until you press **Stop after current game**.
+
+The weak preset uses Stockfish's lowest supported skill/Elo settings where available, short searches, and randomized selection among several candidate moves. It is intended to make a weak practice opponent, with a rough 1000-Elo target, but it is **not calibrated to exactly 1000 Elo**. The Stockfish executable is a separate download and is not bundled into ChessBrain.
+
+Choose **Self-play** to train against itself instead. Continuous mode works with either opponent. Checkpoints are saved every five games and again when training stops. The training history records the opponent mode, result, side played by ChessBrain, and number of learned moves.
+
+The current learner still uses the same game-result learning method: all ChessBrain decisions from a win or loss receive the same outcome signal. More training games do not guarantee improvement, so playing strength should be checked with separate evaluation matches.
 
 ## Run from source
 
