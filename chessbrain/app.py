@@ -15,7 +15,7 @@ import chess.engine
 from .pieces_data import PIECE_PNGS
 
 from .network import ChessNetwork
-from .storage import data_directory, load_counts, record_game
+from .storage import data_directory, load_counts, load_recent_stockfish_scores, record_game
 
 BG = "#101714"
 PANEL = "#18231F"
@@ -54,7 +54,9 @@ class ChessBrainApp:
         except Exception as exc:
             loaded = False
             messagebox.showwarning("Checkpoint problem", f"A fresh random network will be used.\n\n{exc}")
-        self.games_total, self.self_play_total, self.stockfish_total = load_counts()
+        (self.games_total, self.self_play_total, self.stockfish_total,
+         self.stockfish_wins, self.stockfish_draws, self.stockfish_losses,
+         self.stockfish_stage) = load_counts()
 
         self.board = chess.Board()
         self.user_color = chess.WHITE
@@ -244,7 +246,9 @@ class ChessBrainApp:
 
     def _refresh_stats(self) -> None:
         self.stats_var.set(
-            f"Games recorded: {self.games_total}\nSelf-play games: {self.self_play_total}\nStockfish games: {self.stockfish_total}\nOptimizer updates: {self.network.optimizer_step:,}"
+            f"Games recorded: {self.games_total}\nSelf-play games: {self.self_play_total}\n"
+            f"Stockfish W/D/L: {self.stockfish_wins}/{self.stockfish_draws}/{self.stockfish_losses}\n"
+            f"Opponent stage: {self.stockfish_stage}/10\nOptimizer updates: {self.network.optimizer_step:,}"
         )
 
     def _view_coords(self, square: chess.Square) -> tuple[int, int]:
@@ -493,8 +497,10 @@ class ChessBrainApp:
             pass
 
     @staticmethod
-    def _configure_weak_stockfish(engine: chess.engine.SimpleEngine) -> None:
-        """Apply a deliberately weakened, varied Stockfish training preset."""
+    def _configure_weak_stockfish(
+        engine: chess.engine.SimpleEngine, stage: int = 0
+    ) -> None:
+        """Apply a weak preset, then raise supported limits by training stage."""
         options = engine.options
         settings: dict[str, Any] = {}
         if "Threads" in options:
@@ -502,13 +508,16 @@ class ChessBrainApp:
         if "Hash" in options:
             settings["Hash"] = 16
         if "Skill Level" in options:
-            settings["Skill Level"] = 0
+            settings["Skill Level"] = min(stage, getattr(options["Skill Level"], "max", 20) or 20)
         if "UCI_LimitStrength" in options:
             settings["UCI_LimitStrength"] = True
         if "UCI_Elo" in options:
-            minimum = getattr(options["UCI_Elo"], "min", None)
+            elo_option = options["UCI_Elo"]
+            minimum = getattr(elo_option, "min", None)
+            maximum = getattr(elo_option, "max", None)
             if minimum is not None:
-                settings["UCI_Elo"] = minimum
+                target = minimum + stage * 80
+                settings["UCI_Elo"] = min(target, maximum) if maximum is not None else target
         if "MultiPV" in options:
             settings["MultiPV"] = min(4, getattr(options["MultiPV"], "max", 4) or 4)
         if settings:
@@ -554,7 +563,7 @@ class ChessBrainApp:
         try:
             if opponent.startswith("Stockfish"):
                 engine = chess.engine.SimpleEngine.popen_uci(stockfish_path)
-                self._configure_weak_stockfish(engine)
+                self._configure_weak_stockfish(engine, self.stockfish_stage)
 
             while not self.stop_event.is_set() and (continuous or completed < requested):
                 board = chess.Board()
@@ -593,13 +602,29 @@ class ChessBrainApp:
                 record_game(
                     mode=mode, result=result, plies=board.ply(),
                     ai_color=color_label, learned_moves=len(samples),
+                    opponent_stage=self.stockfish_stage if engine is not None else None,
                 )
                 if engine is None:
                     self.self_play_total += 1
                 else:
                     self.stockfish_total += 1
+                    if winner is None:
+                        self.stockfish_draws += 1
+                    elif winner == brain_color:
+                        self.stockfish_wins += 1
+                    else:
+                        self.stockfish_losses += 1
                 self.games_total += 1
                 completed += 1
+                if (
+                    engine is not None
+                    and self.stockfish_total % 20 == 0
+                    and self.stockfish_stage < 10
+                ):
+                    recent = load_recent_stockfish_scores(20)
+                    if len(recent) == 20 and sum(recent) / len(recent) >= 0.70:
+                        self.stockfish_stage += 1
+                        self._configure_weak_stockfish(engine, self.stockfish_stage)
                 if completed % 5 == 0:
                     self.network.save(self.checkpoint)
                 self._safe_after(
@@ -629,12 +654,12 @@ class ChessBrainApp:
         if continuous:
             self.progress.configure(maximum=100, value=completed % 100)
             self.progress_var.set(
-                f"{opponent}: {completed:,} games completed · latest {result} · {plies} plies"
+                f"{opponent}: {completed:,} games · latest {result} · stage {self.stockfish_stage} · W/D/L {self.stockfish_wins}/{self.stockfish_draws}/{self.stockfish_losses}"
             )
         else:
             self.progress.configure(maximum=requested, value=completed)
             self.progress_var.set(
-                f"{completed} / {requested} games · latest {result} · {plies} plies"
+                f"{completed} / {requested} games · latest {result} · stage {self.stockfish_stage}"
             )
         self._refresh_stats()
 
