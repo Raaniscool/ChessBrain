@@ -14,7 +14,7 @@ import chess
 import chess.engine
 
 from .network import ChessNetwork
-from .storage import data_directory, load_counts, load_recent_stockfish_scores, record_game
+from .storage import (\n    data_directory, load_counts, load_recent_stockfish_scores,\n    load_training_stage, record_game, save_training_stage,\n)
 
 BG = "#101714"
 PANEL = "#18231F"
@@ -55,7 +55,7 @@ class ChessBrainApp:
             messagebox.showwarning("Checkpoint problem", f"A fresh random network will be used.\n\n{exc}")
         (self.games_total, self.self_play_total, self.stockfish_total,
          self.stockfish_wins, self.stockfish_draws, self.stockfish_losses,
-         self.stockfish_stage) = load_counts()
+         self.stockfish_stage) = load_counts()\n        self.stockfish_stage = max(self.stockfish_stage, load_training_stage())
 
         self.board = chess.Board()
         self.user_color = chess.WHITE
@@ -450,14 +450,17 @@ class ChessBrainApp:
     def start_training(self) -> None:
         if self.training:
             return
-        try:
-            games = int(self.games_var.get())
-        except ValueError:
-            messagebox.showerror("Invalid number", "Enter a whole number of games.")
-            return
-        if not 1 <= games <= 5000:
-            messagebox.showerror("Invalid number", "Choose between 1 and 5000 games.")
-            return
+        continuous = self.continuous_var.get()
+        games = 1
+        if not continuous:
+            try:
+                games = int(self.games_var.get())
+            except ValueError:
+                messagebox.showerror("Invalid number", "Enter a whole number of games.")
+                return
+            if not 1 <= games <= 5000:
+                messagebox.showerror("Invalid number", "Choose between 1 and 5000 games.")
+                return
 
         opponent = self.opponent_var.get()
         stockfish_path = ""
