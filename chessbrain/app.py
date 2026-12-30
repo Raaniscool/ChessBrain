@@ -462,6 +462,8 @@ class ChessBrainApp:
             messagebox.showerror("Training issue", failure)
         self._refresh_stats()
         self._draw_board()
+        if not self.game_finished and self.board.turn == self.ai_color:
+            self.root.after(180, self._ai_move)
 
     def _close(self) -> None:
         self.closing = True
