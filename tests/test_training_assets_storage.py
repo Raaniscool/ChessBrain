@@ -1,17 +1,20 @@
-import base64
+import struct
+from pathlib import Path
 
-from chessbrain.pieces_data import PIECE_PNGS
 from chessbrain.storage import load_counts, record_game
 
 
-def test_piece_assets_include_all_standard_png_pieces():
-    assert set(PIECE_PNGS) == {
+def test_piece_assets_are_valid_pngs():
+    piece_dir = Path(__file__).resolve().parents[1] / "chessbrain" / "pieces"
+    expected = {
         "wk", "wq", "wr", "wb", "wn", "wp",
         "bk", "bq", "br", "bb", "bn", "bp",
     }
-    for encoded in PIECE_PNGS.values():
-        decoded = base64.b64decode(encoded, validate=True)
-        assert decoded.startswith(bytes((137, 80, 78, 71, 13, 10, 26, 10)))
+    assert {path.stem for path in piece_dir.glob("*.png")} == expected
+    for code in expected:
+        data = (piece_dir / f"{code}.png").read_bytes()
+        assert data.startswith(bytes((137, 80, 78, 71, 13, 10, 26, 10)))
+        assert struct.unpack(">II", data[16:24]) == (64, 64)
 
 
 def test_load_counts_tracks_training_modes_and_stockfish_results(tmp_path, monkeypatch):
