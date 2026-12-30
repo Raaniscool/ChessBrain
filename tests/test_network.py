@@ -23,8 +23,8 @@ def test_board_encoding_has_expected_shape_and_turn_perspective():
     black = ChessNetwork.encode(board)
     assert white.shape == (INPUT_SIZE,)
     assert black.shape == (INPUT_SIZE,)
-    assert np.count_nonzero(white[:12]) == 32
-    assert np.count_nonzero(black[:12]) == 32
+    assert np.count_nonzero(white.reshape(17, 64)[:12]) == 32
+    assert np.count_nonzero(black.reshape(17, 64)[:12]) == 32
 
 
 def test_training_changes_weights_and_checkpoint_round_trips(tmp_path):
