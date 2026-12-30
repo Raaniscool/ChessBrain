@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import math
+import random
+import shutil
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
+from pathlib import Path
+from tkinter import ttk, messagebox, filedialog
 from typing import Any
 
 import chess
+import chess.engine
+
+from .pieces_data import PIECE_PNGS
 
 from .network import ChessNetwork
 from .storage import data_directory, load_counts, record_game
@@ -47,7 +54,7 @@ class ChessBrainApp:
         except Exception as exc:
             loaded = False
             messagebox.showwarning("Checkpoint problem", f"A fresh random network will be used.\n\n{exc}")
-        self.games_total, self.self_play_total = load_counts()
+        self.games_total, self.self_play_total, self.stockfish_total = load_counts()
 
         self.board = chess.Board()
         self.user_color = chess.WHITE
@@ -60,9 +67,21 @@ class ChessBrainApp:
         self.training = False
         self.closing = False
         self.stop_event = threading.Event()
+        self.piece_images: dict[str, tk.PhotoImage] = {}
+        for piece_code, png_data in PIECE_PNGS.items():
+            try:
+                self.piece_images[piece_code] = tk.PhotoImage(data=png_data)
+            except tk.TclError:
+                self.piece_images = {}
+                break
 
         self.side_var = tk.StringVar(value="White")
-        self.games_var = tk.StringVar(value="25")
+        self.games_var = tk.StringVar(value="100")
+        self.opponent_var = tk.StringVar(value="Self-play")
+        self.stockfish_path_var = tk.StringVar(
+            value=shutil.which("stockfish") or shutil.which("stockfish.exe") or ""
+        )
+        self.continuous_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value="Your move. ChessBrain has random initial weights.")
         self.network_status_var = tk.StringVar(value="Saved checkpoint loaded" if loaded else "Fresh random initialization")
         self.progress_var = tk.StringVar(value="Ready to learn")
@@ -128,28 +147,62 @@ class ChessBrainApp:
         self.side_box.bind("<<ComboboxSelected>>", lambda _event: self.new_game())
         self._button(game, "New game", self.new_game, True).pack(fill="x", padx=13, pady=(0, 13))
 
-        training = self._section(left, "Self-play training")
+        training = self._section(left, "Training")
         training.pack(fill="x", pady=(0, 11))
-        tk.Label(training, text="Games to run", bg=PANEL, fg=TEXT, font=("Segoe UI", 9)).pack(anchor="w", padx=13)
+        tk.Label(training, text="Opponent", bg=PANEL, fg=TEXT, font=("Segoe UI", 9)).pack(anchor="w", padx=13)
+        self.opponent_box = ttk.Combobox(
+            training, textvariable=self.opponent_var,
+            values=("Self-play", "Stockfish (weak preset)"),
+            state="readonly", style="Brain.TCombobox",
+        )
+        self.opponent_box.pack(fill="x", padx=13, pady=(5, 9))
+
+        tk.Label(training, text="Stockfish executable (only for Stockfish)", bg=PANEL, fg=TEXT,
+                 font=("Segoe UI", 8)).pack(anchor="w", padx=13)
+        engine_row = tk.Frame(training, bg=PANEL)
+        engine_row.pack(fill="x", padx=13, pady=(5, 9))
+        tk.Entry(engine_row, textvariable=self.stockfish_path_var, bg=PANEL_LIGHT, fg=TEXT,
+                 insertbackground=TEXT, relief="flat", font=("Segoe UI", 8)).pack(
+                     side="left", fill="x", expand=True, ipady=6
+                 )
+        self._button(engine_row, "Browse", self._browse_stockfish).pack(side="left", padx=(5, 0))
+
+        tk.Label(training, text="Games (ignored in continuous mode)", bg=PANEL, fg=TEXT,
+                 font=("Segoe UI", 9)).pack(anchor="w", padx=13)
         tk.Spinbox(training, from_=1, to=5000, textvariable=self.games_var, bg=PANEL_LIGHT, fg=TEXT,
-                   insertbackground=TEXT, buttonbackground=PANEL_LIGHT, relief="flat", font=("Segoe UI", 10)).pack(fill="x", padx=13, pady=(5, 9))
-        self.train_button = self._button(training, "Train through self-play", self.start_training, True)
+                   insertbackground=TEXT, buttonbackground=PANEL_LIGHT, relief="flat",
+                   font=("Segoe UI", 10)).pack(fill="x", padx=13, pady=(5, 7))
+        tk.Checkbutton(
+            training, text="Continuous mode: keep playing until stopped",
+            variable=self.continuous_var, bg=PANEL, fg=TEXT, selectcolor=PANEL_LIGHT,
+            activebackground=PANEL, activeforeground=TEXT, font=("Segoe UI", 8),
+            wraplength=190, justify="left",
+        ).pack(anchor="w", padx=10, pady=(0, 8))
+        self.train_button = self._button(training, "Start training", self.start_training, True)
         self.train_button.pack(fill="x", padx=13, pady=(0, 7))
-        self.stop_button = self._button(training, "Stop after this game", self.stop_training)
+        self.stop_button = self._button(training, "Stop after current game", self.stop_training)
         self.stop_button.pack(fill="x", padx=13, pady=(0, 10))
         self.stop_button.configure(state="disabled")
         self.progress = ttk.Progressbar(training, style="Brain.Horizontal.TProgressbar", maximum=100)
         self.progress.pack(fill="x", padx=13, pady=(0, 6))
-        tk.Label(training, textvariable=self.progress_var, bg=PANEL, fg=MUTED, wraplength=185,
+        tk.Label(training, textvariable=self.progress_var, bg=PANEL, fg=MUTED, wraplength=190,
                  justify="left", font=("Segoe UI", 8)).pack(anchor="w", padx=13, pady=(0, 12))
 
         explainer = self._section(left, "Learning method")
         explainer.pack(fill="x")
         tk.Label(
             explainer,
-            text="Random network weights. It plays both colors, records its decisions, and updates from the final game result. No search engine or opening book is used.",
+            text="ChessBrain's neural network chooses its moves. Train it through self-play or against a weak Stockfish preset. Results update its weights and save checkpoints.",
             bg=PANEL, fg=MUTED, wraplength=185, justify="left", font=("Segoe UI", 9),
         ).pack(anchor="w", padx=13, pady=(0, 13))
+
+    def _browse_stockfish(self) -> None:
+        selected = filedialog.askopenfilename(
+            title="Select Stockfish executable",
+            filetypes=(("Stockfish executable", "stockfish.exe"), ("Executable files", "*.exe"), ("All files", "*.*")),
+        )
+        if selected:
+            self.stockfish_path_var.set(selected)
 
     def _build_board_panel(self, parent: tk.Frame) -> None:
         center = tk.Frame(parent, bg=BG)
@@ -191,7 +244,7 @@ class ChessBrainApp:
 
     def _refresh_stats(self) -> None:
         self.stats_var.set(
-            f"Games recorded: {self.games_total}\nSelf-play games: {self.self_play_total}\nOptimizer updates: {self.network.optimizer_step:,}"
+            f"Games recorded: {self.games_total}\nSelf-play games: {self.self_play_total}\nStockfish games: {self.stockfish_total}\nOptimizer updates: {self.network.optimizer_step:,}"
         )
 
     def _view_coords(self, square: chess.Square) -> tuple[int, int]:
@@ -224,9 +277,17 @@ class ChessBrainApp:
                     self.canvas.create_text(x1 - 6, y1 - 4, text=chess.FILE_NAMES[file_index], anchor="se", fill="#34423A", font=("Segoe UI", 8, "bold"))
                 piece = self.board.piece_at(square)
                 if piece:
-                    fill = "#FBFBF5" if piece.color == chess.WHITE else "#202522"
-                    self.canvas.create_text((x0 + x1) / 2, (y0 + y1) / 2 + 1, text=PIECES[(piece.color, piece.piece_type)],
-                                            fill=fill, font=("Segoe UI Symbol", 46))
+                    piece_code = ("w" if piece.color == chess.WHITE else "b") + piece.symbol().lower()
+                    piece_image = self.piece_images.get(piece_code)
+                    if piece_image is not None:
+                        self.canvas.create_image((x0 + x1) / 2, (y0 + y1) / 2, image=piece_image)
+                    else:
+                        fill = "#FBFBF5" if piece.color == chess.WHITE else "#202522"
+                        self.canvas.create_text(
+                            (x0 + x1) / 2, (y0 + y1) / 2 + 1,
+                            text=PIECES[(piece.color, piece.piece_type)],
+                            fill=fill, font=("Segoe UI Symbol", 46),
+                        )
 
         if self.selected is not None:
             for move in self.board.legal_moves:
@@ -384,15 +445,39 @@ class ChessBrainApp:
         if not 1 <= games <= 5000:
             messagebox.showerror("Invalid number", "Choose between 1 and 5000 games.")
             return
+
+        opponent = self.opponent_var.get()
+        stockfish_path = ""
+        if opponent.startswith("Stockfish"):
+            candidate = Path(self.stockfish_path_var.get().strip()).expanduser()
+            if not candidate.is_file():
+                messagebox.showerror(
+                    "Stockfish not found",
+                    "Select the Stockfish executable (usually stockfish.exe). "
+                    "ChessBrain does not bundle the engine.",
+                )
+                return
+            stockfish_path = str(candidate)
+
+        continuous = self.continuous_var.get()
         self.training = True
         self.stop_event.clear()
         self.train_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
         self.side_box.configure(state="disabled")
-        self.progress.configure(maximum=games, value=0)
-        self.progress_var.set(f"0 / {games} games")
-        self.status_var.set("Self-play is running. The board is paused while the model trains.")
-        threading.Thread(target=self._training_worker, args=(games,), daemon=True).start()
+        self.opponent_box.configure(state="disabled")
+        self.progress.configure(maximum=100 if continuous else games, value=0)
+        mode_label = "continuous " if continuous else ""
+        self.progress_var.set(f"Starting {mode_label}{opponent} training...")
+        self.status_var.set(
+            f"{'Continuous ' if continuous else ''}{opponent} training is running. "
+            "ChessBrain will learn after each completed game."
+        )
+        threading.Thread(
+            target=self._training_worker,
+            args=(games, opponent, continuous, stockfish_path),
+            daemon=True,
+        ).start()
 
     def stop_training(self) -> None:
         if self.training:
@@ -407,57 +492,169 @@ class ChessBrainApp:
         except tk.TclError:
             pass
 
-    def _training_worker(self, requested: int) -> None:
+    @staticmethod
+    def _configure_weak_stockfish(engine: chess.engine.SimpleEngine) -> None:
+        """Apply a deliberately weakened, varied Stockfish training preset."""
+        options = engine.options
+        settings: dict[str, Any] = {}
+        if "Threads" in options:
+            settings["Threads"] = 1
+        if "Hash" in options:
+            settings["Hash"] = 16
+        if "Skill Level" in options:
+            settings["Skill Level"] = 0
+        if "UCI_LimitStrength" in options:
+            settings["UCI_LimitStrength"] = True
+        if "UCI_Elo" in options:
+            minimum = getattr(options["UCI_Elo"], "min", None)
+            if minimum is not None:
+                settings["UCI_Elo"] = minimum
+        if "MultiPV" in options:
+            settings["MultiPV"] = min(4, getattr(options["MultiPV"], "max", 4) or 4)
+        if settings:
+            engine.configure(settings)
+
+    @staticmethod
+    def _weak_stockfish_move(engine: chess.engine.SimpleEngine, board: chess.Board) -> chess.Move:
+        """Choose among several shallow Stockfish lines to soften the opponent."""
+        multipv = min(4, board.legal_moves.count())
+        try:
+            infos = engine.analyse(
+                board, chess.engine.Limit(time=0.045), multipv=multipv
+            )
+            if isinstance(infos, dict):
+                infos = [infos]
+            candidates: list[tuple[chess.Move, int]] = []
+            for info in infos:
+                pv = info.get("pv")
+                score = info.get("score")
+                if not pv or pv[0] not in board.legal_moves or score is None:
+                    continue
+                centipawns = score.pov(board.turn).score(mate_score=100000)
+                candidates.append((pv[0], int(centipawns or 0)))
+            if candidates:
+                best = max(score for _, score in candidates)
+                weights = [
+                    math.exp(max(-7.0, min(0.0, (score - best) / 220.0)))
+                    for _, score in candidates
+                ]
+                return random.choices(
+                    [move for move, _ in candidates], weights=weights, k=1
+                )[0]
+        except (chess.engine.EngineError, ValueError, KeyError):
+            pass
+        return engine.play(board, chess.engine.Limit(time=0.06)).move
+
+    def _training_worker(
+        self, requested: int, opponent: str, continuous: bool, stockfish_path: str
+    ) -> None:
         completed = 0
         failure = ""
+        engine: chess.engine.SimpleEngine | None = None
         try:
-            for _ in range(requested):
-                if self.stop_event.is_set():
-                    break
+            if opponent.startswith("Stockfish"):
+                engine = chess.engine.SimpleEngine.popen_uci(stockfish_path)
+                self._configure_weak_stockfish(engine)
+
+            while not self.stop_event.is_set() and (continuous or completed < requested):
                 board = chess.Board()
                 trajectory: list[dict[str, Any]] = []
+                brain_color = chess.WHITE if completed % 2 == 0 else chess.BLACK
                 for _ply in range(240):
                     if board.is_game_over(claim_draw=True):
                         break
-                    move, experience = self.network.select_move(board, sample=True, temperature=1.05)
-                    trajectory.append(experience)
+                    if engine is None or board.turn == brain_color:
+                        move, experience = self.network.select_move(
+                            board, sample=True, temperature=1.05
+                        )
+                        trajectory.append(experience)
+                    else:
+                        move = self._weak_stockfish_move(engine, board)
                     board.push(move)
+
                 outcome = board.outcome(claim_draw=True)
                 winner = outcome.winner if outcome else None
                 samples = [
-                    (experience, 0.0 if winner is None else (1.0 if experience["player"] == winner else -1.0))
+                    (
+                        experience,
+                        0.0 if winner is None else (
+                            1.0 if experience["player"] == winner else -1.0
+                        ),
+                    )
                     for experience in trajectory
                 ]
                 self.network.train_samples(samples)
                 result = outcome.result() if outcome else "1/2-1/2"
-                record_game(mode="self-play", result=result, plies=board.ply(), ai_color="both", learned_moves=len(samples))
-                self.self_play_total += 1
+                mode = "self-play" if engine is None else "stockfish-training"
+                color_label = (
+                    "both" if engine is None
+                    else ("white" if brain_color == chess.WHITE else "black")
+                )
+                record_game(
+                    mode=mode, result=result, plies=board.ply(),
+                    ai_color=color_label, learned_moves=len(samples),
+                )
+                if engine is None:
+                    self.self_play_total += 1
+                else:
+                    self.stockfish_total += 1
                 self.games_total += 1
                 completed += 1
                 if completed % 5 == 0:
                     self.network.save(self.checkpoint)
-                self._safe_after(self._training_progress, completed, requested, board.ply(), result)
+                self._safe_after(
+                    self._training_progress, completed, requested, board.ply(),
+                    result, opponent, continuous,
+                )
         except Exception as exc:
             failure = str(exc)
-        try:
-            self.network.save(self.checkpoint)
-        except OSError as exc:
-            failure = failure or str(exc)
-        self._safe_after(self._training_finished, completed, requested, failure)
+        finally:
+            if engine is not None:
+                try:
+                    engine.quit()
+                except chess.engine.EngineError:
+                    pass
+            try:
+                self.network.save(self.checkpoint)
+            except OSError as exc:
+                failure = failure or str(exc)
+        self._safe_after(
+            self._training_finished, completed, requested, failure, opponent, continuous
+        )
 
-    def _training_progress(self, completed: int, requested: int, plies: int, result: str) -> None:
-        self.progress.configure(value=completed)
-        self.progress_var.set(f"{completed} / {requested} games · latest: {result} · {plies} plies")
+    def _training_progress(
+        self, completed: int, requested: int, plies: int, result: str,
+        opponent: str, continuous: bool,
+    ) -> None:
+        if continuous:
+            self.progress.configure(maximum=100, value=completed % 100)
+            self.progress_var.set(
+                f"{opponent}: {completed:,} games completed · latest {result} · {plies} plies"
+            )
+        else:
+            self.progress.configure(maximum=requested, value=completed)
+            self.progress_var.set(
+                f"{completed} / {requested} games · latest {result} · {plies} plies"
+            )
         self._refresh_stats()
 
-    def _training_finished(self, completed: int, requested: int, failure: str) -> None:
+    def _training_finished(
+        self, completed: int, requested: int, failure: str,
+        opponent: str, continuous: bool,
+    ) -> None:
         self.training = False
         self.train_button.configure(state="normal")
         self.stop_button.configure(state="disabled")
         self.side_box.configure(state="readonly")
-        self.progress_var.set(f"Completed {completed} of {requested} requested games")
-        self.network_status_var.set("Self-play checkpoint saved")
-        self.status_var.set(f"Training finished: {completed} self-play games completed.")
+        self.opponent_box.configure(state="readonly")
+        self.progress_var.set(
+            f"Stopped after {completed:,} games." if continuous
+            else f"Completed {completed} of {requested} requested games."
+        )
+        self.network_status_var.set(f"{opponent} checkpoint saved")
+        self.status_var.set(
+            f"Training finished: {completed:,} {opponent} games completed."
+        )
         if failure:
             messagebox.showerror("Training issue", failure)
         self._refresh_stats()
