@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import random
 import shutil
+import sys
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -11,8 +12,6 @@ from typing import Any
 
 import chess
 import chess.engine
-
-from .pieces_data import PIECE_PNGS
 
 from .network import ChessNetwork
 from .storage import data_directory, load_counts, load_recent_stockfish_scores, record_game
@@ -69,11 +68,21 @@ class ChessBrainApp:
         self.training = False
         self.closing = False
         self.stop_event = threading.Event()
+        self.best_checkpoint = self.data_dir / "chessbrain_best.npz"
         self.piece_images: dict[str, tk.PhotoImage] = {}
-        for piece_code, png_data in PIECE_PNGS.items():
+        frozen_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+        piece_dir = frozen_root / "chessbrain" / "pieces"
+        if not piece_dir.is_dir():
+            piece_dir = Path(__file__).resolve().parent / "pieces"
+        for piece_code in (
+            "wk", "wq", "wr", "wb", "wn", "wp",
+            "bk", "bq", "br", "bb", "bn", "bp",
+        ):
+            asset_path = piece_dir / f"{piece_code}.png"
             try:
-                self.piece_images[piece_code] = tk.PhotoImage(data=png_data)
-            except tk.TclError:
+                self.piece_images[piece_code] = tk.PhotoImage(file=str(asset_path))
+            except (tk.TclError, OSError):
+                # Text glyphs remain available if the optional local assets are absent.
                 self.piece_images = {}
                 break
 
@@ -624,6 +633,7 @@ class ChessBrainApp:
                     recent = load_recent_stockfish_scores(20)
                     if len(recent) == 20 and sum(recent) / len(recent) >= 0.70:
                         self.stockfish_stage += 1
+                        self.network.save(self.best_checkpoint)
                         self._configure_weak_stockfish(engine, self.stockfish_stage)
                 if completed % 5 == 0:
                     self.network.save(self.checkpoint)
